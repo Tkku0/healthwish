@@ -12,7 +12,7 @@ import {
   coupleCompareOn, setCoupleCompare, coachMessage, coachChat, coachAgent, coachAgentVision, geminiActive,
 } from "./lib/ai.js";
 import { getSession, emailAuth, logout as authLogout, getValidToken } from "./lib/firebaseAuth.js";
-import { getGeminiModelName, setGeminiModelName, geminiMissingParts } from "./lib/firebaseClient.js";
+import { getGeminiModelName, setGeminiModelName, geminiMissingParts, getFirebaseSetup, saveFirebaseSetup } from "./lib/firebaseClient.js";
 import { dailyScore, weeklyScore, monthlyScore, sleepHours, screenHours, taskScheduled } from "./lib/score.js";
 import { getNotifyCfg, saveNotifyCfg, notifGranted, askNotif, notify, tickWater, tickMed, getTonePref, setTonePref, playTone, primeAudio, saveCustomTone } from "./lib/reminders.js";
 
@@ -2939,6 +2939,13 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
   const [gemMsg, setGemMsg] = useState("");
   const gemOn = geminiActive();
   const gemMissing = geminiMissingParts();
+  const [fbAppId, setFbAppId] = useState(() => getFirebaseSetup().appId);
+  const [fbRecaptcha, setFbRecaptcha] = useState(() => getFirebaseSetup().recaptcha);
+  const saveFbSetup = () => {
+    saveFirebaseSetup({ appId: fbAppId, recaptcha: fbRecaptcha });
+    setGemMsg("Saved ✓ — reload ho raha hai…");
+    setTimeout(() => location.reload(), 400);
+  };
   const saveGemModel = () => {
     setGeminiModelName(gemModel);
     setGemModel(getGeminiModelName());
@@ -3043,10 +3050,20 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
                   </div>
                 </>
               ) : (
-                <p className="text-[11px] text-amber-300 leading-snug">
-                  Gemini off — Firebase console setup adhura: {gemMissing.length ? gemMissing.join(" · ") : "App Check key check karo"}.
-                  <br /><span className="text-neutral-500">Console se values laake repo Variables me daalo — details SETUP-GEMINI.md me. (Ye sirf AI ke liye hai, login email/password se hi hota hai.)</span>
-                </p>
+                <>
+                  <p className="text-[11px] text-amber-300 leading-snug">
+                    Gemini off — Firebase console setup adhura: {gemMissing.length ? gemMissing.join(" · ") : "App Check key check karo"}.
+                    <br /><span className="text-neutral-500">Ye API key nahi hai — do public IDs neeche paste karo, bas. (Login email/password se hi hota hai.)</span>
+                  </p>
+                  <div className="space-y-2 mt-2">
+                    <Field label="Firebase Web App ID (appId)" value={fbAppId} onChange={(e) => setFbAppId(e.target.value)} placeholder="1:160938642203:web:xxxxxxxx" />
+                    <Field label="App Check reCAPTCHA Enterprise site key" value={fbRecaptcha} onChange={(e) => setFbRecaptcha(e.target.value)} placeholder="6Lc…" />
+                    <Btn className="w-full" onClick={saveFbSetup}>Save & Reload</Btn>
+                    <p className="text-[10px] text-neutral-500 leading-snug">
+                      Kahan se milega: Firebase console → <b>Project settings → Your apps → Web app</b> (appId), aur <b>App Check → Apps → Web app → reCAPTCHA Enterprise</b> (site key). Details: <code>SETUP-GEMINI.md</code>.
+                    </p>
+                  </div>
+                </>
               )}
             </>
           ) : (

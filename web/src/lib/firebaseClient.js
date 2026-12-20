@@ -13,17 +13,36 @@ import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
 
 const env = (typeof import.meta !== "undefined" && import.meta.env) || {};
 
+function lsGet(k) {
+  try { return localStorage.getItem(k) || ""; } catch { return ""; }
+}
+function lsSet(k, v) {
+  try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch {}
+}
+
+// Public config (NOT secret keys). Values can come from:
+// 1) Settings screen in the app (saved in localStorage, no rebuild needed)
+// 2) Vite env (GitHub Actions repo Variables / .env.local)
+// 3) built-in defaults (apiKey/authDomain/projectId)
 export const firebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY || "AIzaSyCoi_9edMNxWd__lBHb0Kj2sPHOXDaHOiI",
+  apiKey: lsGet("hw_fb_apikey") || env.VITE_FIREBASE_API_KEY || "AIzaSyCoi_9edMNxWd__lBHb0Kj2sPHOXDaHOiI",
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || "healthwish-6ca22.firebaseapp.com",
   projectId: env.VITE_FIREBASE_PROJECT_ID || "healthwish-6ca22",
   // Web app registration in Firebase console > Project settings > Your apps > Web app.
-  // Empty until the web app exists in the project (Auth + AI Logic need it).
-  appId: env.VITE_FIREBASE_APP_ID || "",
+  appId: lsGet("hw_fb_appid") || env.VITE_FIREBASE_APP_ID || "",
 };
 
 // App Check reCAPTCHA Enterprise site key (Firebase console > App Check > Apps > Web app).
-export const RECAPTCHA_SITE_KEY = env.VITE_APPCHECK_SITE_KEY || "";
+export const RECAPTCHA_SITE_KEY = lsGet("hw_fb_recaptcha") || env.VITE_APPCHECK_SITE_KEY || "";
+
+export function getFirebaseSetup() {
+  return { appId: firebaseConfig.appId, recaptcha: RECAPTCHA_SITE_KEY };
+}
+
+export function saveFirebaseSetup({ appId, recaptcha }) {
+  lsSet("hw_fb_appid", String(appId || "").trim());
+  lsSet("hw_fb_recaptcha", String(recaptcha || "").trim());
+}
 
 export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 const GEMINI_MODEL_KEY = "hw_gemini_model";

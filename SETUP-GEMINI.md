@@ -29,20 +29,20 @@ Firebase AI Logic 2 Nov 2026 se App Check enforce karta hai — App Check key ke
 Local dev: browser console me App Check debug token print hoga — use **App Check → Apps → Manage debug tokens** me add karo
 (ya `VITE_APPCHECK_DEBUG_TOKEN` env se pass karo).
 
-## 4. Values daalo
+## 4. Do public IDs daalo (API key NAHI)
 
-GitHub repo → **Settings → Secrets and variables → Actions → Variables** (New repository variable):
+`appId` aur reCAPTCHA site key **secret nahi hain** — public identifiers hain.
+Do tareeke:
 
-| Variable | Value |
-|---|---|
-| `VITE_FIREBASE_API_KEY` | Firebase web config ka `apiKey` |
-| `VITE_FIREBASE_AUTH_DOMAIN` | `healthwish-6ca22.firebaseapp.com` |
-| `VITE_FIREBASE_PROJECT_ID` | `healthwish-6ca22` |
-| `VITE_FIREBASE_APP_ID` | web app ka `appId` |
-| `VITE_APPCHECK_SITE_KEY` | reCAPTCHA Enterprise site key |
+**A) App ke andar se (sabse aasan, rebuild nahi chahiye):**
+Settings → AI Assistant → Gemini AI card → off hone par 2 fields dikhte hain
+(`Firebase Web App ID` + `App Check reCAPTCHA Enterprise site key`) → paste karo → **Save & Reload**.
+Bas — login karte hi Gemini on.
 
-Ya local build ke liye `web/.env.local` me wahi `VITE_...` lines daalo.
-Push to `main` → `Deploy Web` workflow build karke GitHub Pages pe deploy kar dega.
+**B) GitHub repo Variables (sab devices / fresh install ke liye):**
+Settings → Secrets and variables → Actions → Variables:
+`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
+`VITE_FIREBASE_APP_ID`, `VITE_APPCHECK_SITE_KEY` → push to `main` (deploy hota hai).
 
 ## 5. Use kaise hota hai
 - Login pehle jaisa: email/password. Google login button nahi hai.
