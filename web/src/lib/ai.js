@@ -1,5 +1,8 @@
-// Browser-side AI client — OpenAI-compatible providers (Gemini/OpenAI/Groq/OpenRouter/DeepSeek/Custom).
-// Key localStorage me rehti hai; request seedha provider ko jati hai (koi beech ka server nahi).
+// Browser-side AI client — OpenAI-compatible providers (Gemini/OpenAI/Groq/OpenRouter/DeepSeek/Custom),
+// plus automatic Gemini via Firebase AI Logic when signed in (see firebaseClient.js / firebaseAuth.js).
+// Custom key localStorage me rehti hai; request seedha provider ko jati hai (koi beech ka server nahi).
+import { getSession } from "./firebaseAuth.js";
+import { isGeminiReady, geminiGenerateFromBody, getGeminiModelName } from "./firebaseClient.js";
 
 const PREFS = {
   base: "hw_ai_base",
@@ -77,7 +80,19 @@ export function clearAI() {
   for (const k of [PREFS.base, PREFS.key, PREFS.model, PREFS.prompt]) localStorage.removeItem(k);
 }
 
+// Gemini via Firebase AI Logic is active when signed in (Google/email account) and App Check + web app are configured.
+export function geminiActive() {
+  return isGeminiReady() && !!getSession();
+}
+
+export function engineLabel() {
+  if (geminiActive()) return `Gemini · ${getGeminiModelName()}`;
+  if (isConfigured()) return "Custom API";
+  return "Manual";
+}
+
 export function isConfigured() {
+  if (geminiActive()) return true;
   const a = getAI();
   // custom/local providers ke liye key "no-key" bhi valid (6 chars) — isliye >= 4
   return a.baseUrl.startsWith("http") && a.apiKey.length >= 4 && !!a.model;
@@ -98,6 +113,19 @@ function extractJsonObject(text) {
 }
 
 async function postJson(cfg, body) {
+  // Signed-in user + Firebase AI Logic configured → Gemini automatically (no API key needed).
+  // If a custom provider is also saved, it is kept as automatic fallback when Gemini fails.
+  if (geminiActive()) {
+    try {
+      const text = await geminiGenerateFromBody(body);
+      // OpenAI-shaped reply so every existing caller/parser keeps working unchanged
+      return JSON.stringify({ choices: [{ message: { role: "assistant", content: text } }] });
+    } catch (e) {
+      const hasCustom = cfg && /^http/.test(cfg.baseUrl || "") && cfg.apiKey && cfg.model;
+      if (!hasCustom) throw e;
+      console.warn("Gemini fail — custom API fallback:", e?.message || e);
+    }
+  }
   const res = await fetch(cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions", {
     method: "POST",
     headers: {
