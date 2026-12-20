@@ -1,10 +1,8 @@
-// Firebase Auth — Google sign-in + email/password via the Firebase JS SDK.
+// Firebase Auth — email/password via the Firebase JS SDK (same login as before, no Google login UI).
 // Session keys stay in localStorage (same shape as before) so Firestore REST calls just keep working.
+// Logging in via SDK also gives Firebase AI Logic the signed-in user it needs for Gemini (AI only).
 // Legacy REST refresh is kept as fallback for sessions created before the SDK switch.
-import {
-  signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup,
-  GoogleAuthProvider, signOut,
-} from "firebase/auth";
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
 import { getFirebaseAuth, firebaseConfig } from "./firebaseClient.js";
 
 const REFRESH = `https://securetoken.googleapis.com/v1/token?key=${firebaseConfig.apiKey}`;
@@ -122,21 +120,7 @@ export async function emailAuth(email, password, isSignup = false) {
   }
 }
 
-// Google popup sign-in; returns the local session {uid, email}
-export async function googleAuth() {
-  try {
-    const auth = getFirebaseAuth();
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    const cred = await signInWithPopup(auth, provider);
-    const u = cred.user;
-    saveSession({ token: await u.getIdToken(), refreshToken: u.refreshToken, uid: u.uid, email: u.email || "" });
-    return getSession();
-  } catch (e) {
-    throw mapAuthError(e);
-  }
-}
-
+// Google popup sign-in removed — app login is email/password only; Firebase/Google is used only for AI.
 export function logout() {
   clearSession();
   firebaseSignOut();

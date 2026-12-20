@@ -1,12 +1,14 @@
-// Firebase client for the web PWA — Google sign-in (Firebase Auth) + Gemini via Firebase AI Logic
-// + App Check (reCAPTCHA Enterprise). Firebase web config + reCAPTCHA site key are public by design.
+// Firebase client for the web PWA — Firebase Auth session (existing email/password login)
+// + Gemini via Firebase AI Logic + App Check (reCAPTCHA Enterprise).
+// Google/Firebase is used ONLY behind the scenes for AI — app login stays email/password.
+// Firebase web config + reCAPTCHA site key are public by design.
 //
 // Values come from Vite env (GitHub Actions repo Variables / .env.local) with safe defaults:
 //   VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_APP_ID
 //   VITE_APPCHECK_SITE_KEY (reCAPTCHA Enterprise site key registered for this web app in App Check)
 import { getApps, initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
+import { getAuth, signOut } from "firebase/auth";
 import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
 
 const env = (typeof import.meta !== "undefined" && import.meta.env) || {};
@@ -143,14 +145,6 @@ export async function geminiGenerateFromBody(body, modelName) {
   });
   const result = await model.generateContent({ contents });
   return result.response.text();
-}
-
-export async function googleSignIn() {
-  const auth = getFirebaseAuth();
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: "select_account" });
-  const cred = await signInWithPopup(auth, provider);
-  return cred.user;
 }
 
 export async function firebaseSignOut() {

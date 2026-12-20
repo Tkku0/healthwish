@@ -11,8 +11,8 @@ import {
   estimateMealNutrition, analyzeFoodPhoto, storeShared, usingShared, istSlot, istNow, getTone, setTone,
   coupleCompareOn, setCoupleCompare, coachMessage, coachChat, coachAgent, coachAgentVision, geminiActive,
 } from "./lib/ai.js";
-import { getSession, emailAuth, googleAuth, logout as authLogout, getValidToken } from "./lib/firebaseAuth.js";
-import { getGeminiModelName, setGeminiModelName, geminiMissingParts, isGeminiReady } from "./lib/firebaseClient.js";
+import { getSession, emailAuth, logout as authLogout, getValidToken } from "./lib/firebaseAuth.js";
+import { getGeminiModelName, setGeminiModelName, geminiMissingParts } from "./lib/firebaseClient.js";
 import { dailyScore, weeklyScore, monthlyScore, sleepHours, screenHours, taskScheduled } from "./lib/score.js";
 import { getNotifyCfg, saveNotifyCfg, notifGranted, askNotif, notify, tickWater, tickMed, getTonePref, setTonePref, playTone, primeAudio, saveCustomTone } from "./lib/reminders.js";
 
@@ -269,10 +269,7 @@ export default function App() {
   }, [day?.id]); // eslint-disable-line
 
   if (lockHash && !unlocked) return <LockScreen hash={lockHash} onOk={() => setUnlocked(true)} />;
-  if (!auth && !skipAuth) return <AuthScreen
-    onAuth={async (email) => { setAuth(getSession()); try { await registerMembership(email); } catch {} }}
-    onGoogle={async () => { setAuth(getSession()); try { await registerMembership(getSession()?.email || ""); } catch {} }}
-    onSkip={() => { localStorage.setItem("hw_skip_auth", "1"); setSkipAuth(true); }} />;
+  if (!auth && !skipAuth) return <AuthScreen onAuth={async (email) => { setAuth(getSession()); try { await registerMembership(email); } catch {} }} onSkip={() => { localStorage.setItem("hw_skip_auth", "1"); setSkipAuth(true); }} />;
   if (!profile) return <ProfileGate onPick={(p) => { localStorage.setItem("hw_profile", p); setProfile(p); }} installEvt={installEvt} />;
 
   const set = (k, v) => persist({ ...day, [k]: v });
@@ -419,13 +416,7 @@ export default function App() {
             onSwitchProfile={() => { localStorage.removeItem("hw_profile"); setProfile(""); }}
             lockHash={lockHash} setLock={(h) => { setLockHash(h); if (!h) localStorage.removeItem("hw_lock_hash"); }}
             installEvt={installEvt} recent={recent}
-            auth={auth} onLogout={() => { authLogout(); setAuth(null); }}
-            onGoogleLogin={async () => {
-              await googleAuth();
-              const s = getSession();
-              setAuth(s);
-              try { await registerMembership(s?.email || ""); } catch {}
-            }} />
+            auth={auth} onLogout={() => { authLogout(); setAuth(null); }} />
         )}
       </div>
       {nav}
@@ -489,7 +480,7 @@ function ProfileGate({ onPick, installEvt }) {
 }
 
 // ---------- Auth gate ----------
-function AuthScreen({ onAuth, onGoogle, onSkip }) {
+function AuthScreen({ onAuth, onSkip }) {
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
@@ -505,39 +496,15 @@ function AuthScreen({ onAuth, onGoogle, onSkip }) {
     }
     setBusy(false);
   };
-  const goGoogle = async () => {
-    setBusy(true); setErr("");
-    try {
-      await googleAuth();
-      await onGoogle();
-    } catch (e) {
-      setErr(e.message);
-    }
-    setBusy(false);
-  };
   return (
     <div className="min-h-full flex flex-col items-center justify-center px-6 text-center">
       <div className="w-20 h-20 mb-5 rounded-[1.75rem] bg-gradient-to-br from-lime-300 via-emerald-400 to-teal-400 p-[2px] shadow-[0_18px_50px_-18px_rgba(74,222,128,0.55)]">
         <div className="w-full h-full rounded-[1.65rem] bg-[#0c0c13] flex items-center justify-center text-4xl">💚</div>
       </div>
       <h1 className="text-4xl font-extrabold hw-gradient-text tracking-tight">HealthWish</h1>
-      <p className="text-sm text-neutral-400 mt-2.5 mb-8">Google account se login karo — Gemini AI apne aap on</p>
+      <p className="text-sm text-neutral-400 mt-2.5 mb-8">Apne account se login karo</p>
       <div className="w-full max-w-xs space-y-3 text-left">
-        <button onClick={goGoogle} disabled={busy}
-          className="w-full flex items-center justify-center gap-2.5 py-3 rounded-xl bg-white text-neutral-800 font-bold text-sm shadow-lg hover:bg-neutral-100 active:scale-[0.98] transition disabled:opacity-60">
-          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
-            <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
-            <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
-            <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.6 39.6 16.2 44 24 44z" />
-            <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C37 40.2 44 35 44 24c0-1.3-.1-2.4-.4-3.5z" />
-          </svg>
-          {busy ? "…" : "Sign in with Google"}
-        </button>
-        {isGeminiReady() && <p className="text-[10px] text-lime-300/80 text-center">Food photo scanner, auto calories & Coach — Gemini automatic</p>}
-        <div className="flex items-center gap-2 py-0.5">
-          <span className="flex-1 h-px bg-white/10" /><span className="text-[10px] text-neutral-500">ya email/password</span><span className="flex-1 h-px bg-white/10" />
-        </div>
-        <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tum@example.com" />
+        <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tum@example.com" autoFocus />
         <Field label="Password" type="password" value={pass} onChange={(e) => setPass(e.target.value)}
           placeholder="••••••"
           onKeyDown={(e) => e.key === "Enter" && go()} />
@@ -2481,7 +2448,7 @@ function MealSheet({ meal, day, persist, onClose, aiOn }) {
 
   const onPhoto = async (file) => {
     if (!file) return;
-    if (!aiOn) { setPhotoErr("Pehle Google se login karo (ya Settings me AI key configure karo) 🙂"); return; }
+    if (!aiOn) { setPhotoErr("AI setup nahi — Settings me Gemini/API configure karo 🙂"); return; }
     setPhotoErr(""); setPhotoBusy(true); setPhotoItems(null); setPhotoNotes("");
     try {
       const dataUrl = await fileToDataUrl(file);
@@ -2960,27 +2927,18 @@ function BackupCard({ profile }) {
   );
 }
 
-function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, setLock, installEvt, recent, auth, onLogout, onGoogleLogin }) {
+function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, setLock, installEvt, recent, auth, onLogout }) {
   const ai = useMemo(getAI, []);
   const [preset, setPreset] = useState(Object.keys(PRESETS).find((k) => PRESETS[k][0] === localStorage.getItem("hw_ai_base")) || "");
   const [base, setBase] = useState(ai.baseUrl);
   const [key, setKey] = useState(ai.apiKey ? "••••••••••" : "");
   const [model, setModel] = useState(ai.model || Object.values(PRESETS)[0]?.[1] || "");
   const [testing, setTesting] = useState(false);
-  const [status, setStatus] = useState(geminiActive() ? `Gemini active ✓ (${getGeminiModelName()})` : isConfigured() ? "Saved setup active ✓" : "AI setup nahi — Google login karo ya neeche key dalo 🔑");
+  const [status, setStatus] = useState(geminiActive() ? `Gemini active ✓ (${getGeminiModelName()})` : isConfigured() ? "Saved setup active ✓" : "AI setup nahi — neeche key dalo ya Gemini complete karo 🔑");
   const [gemModel, setGemModel] = useState(getGeminiModelName());
-  const [gemBusy, setGemBusy] = useState(false);
   const [gemMsg, setGemMsg] = useState("");
   const gemOn = geminiActive();
   const gemMissing = geminiMissingParts();
-  const connectGoogle = async () => {
-    setGemBusy(true); setGemMsg("");
-    try {
-      await onGoogleLogin();
-      setGemMsg(geminiActive() ? "Google login ✓ — Gemini automatic on" : `Login ho gaya, par Gemini setup adhura: ${gemMissing.join(" + ") || "App Check key check karo"}`);
-    } catch (e) { setGemMsg(e.message); }
-    setGemBusy(false);
-  };
   const saveGemModel = () => {
     setGeminiModelName(gemModel);
     setGemModel(getGeminiModelName());
@@ -3070,34 +3028,29 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
         <p className={`text-xs mb-3 font-semibold ${status.startsWith("AI connected") || status.startsWith("Saved") ? "text-lime-400" : "text-amber-300"}`}>{status}</p>
         {usingShared() && <p className="text-xs text-lime-300 bg-lime-400/10 border border-lime-400/20 rounded-xl px-3 py-2 mb-3">💞 Partner ka AI setup share ho raha hai — duplicate setup ki zaroorat nahi.</p>}
 
-        {/* Google account → Gemini via Firebase AI Logic (automatic, no API key) */}
+        {/* Gemini via Firebase AI Logic — AI only, app login stays email/password */}
         <div className={`rounded-xl border px-3 py-3 mb-3 ${gemOn ? "border-lime-400/30 bg-lime-400/[0.07]" : "border-white/10 bg-white/[0.03]"}`}>
-          <p className="text-xs font-bold mb-1">✨ Google account → Gemini (automatic)</p>
+          <p className="text-xs font-bold mb-1">✨ Gemini AI (Firebase AI Logic — automatic, no API key)</p>
           {auth ? (
             <>
-              <p className="text-[11px] text-neutral-400 mb-2">Signed in: <span className="text-neutral-200">{auth.email || auth.uid}</span></p>
               {gemOn ? (
-                <p className="text-[11px] text-lime-300 leading-snug">Gemini chal raha hai — food photo scanner, auto calories, macro estimate, Coach sab isi se. Custom API ki zaroorat nahi (saved ho to fallback ban jayega).</p>
+                <>
+                  <p className="text-[11px] text-lime-300 leading-snug mb-2">Gemini chal raha hai — food photo scanner, auto calories, macro estimate, Coach sab isi se. Custom API ki zaroorat nahi (saved ho to fallback ban jayega).</p>
+                  <div className="flex gap-2 items-center">
+                    <input value={gemModel} onChange={(e) => setGemModel(e.target.value)} placeholder="gemini-4-hydrogen"
+                      className="flex-1 min-w-0 bg-black/30 border border-white/10 rounded-lg px-2.5 py-1.5 text-[12px] outline-none focus:border-lime-400/60" />
+                    <Btn kind="ghost" onClick={saveGemModel}>Model</Btn>
+                  </div>
+                </>
               ) : (
                 <p className="text-[11px] text-amber-300 leading-snug">
-                  Gemini off — Firebase console setup adhura: {gemMissing.length ? gemMissing.join(" · ") : "App Check key / web appId check karo"}.
-                  <br /><span className="text-neutral-500">Console se values laake repo Variables me daalo — details SETUP-GEMINI.md me.</span>
+                  Gemini off — Firebase console setup adhura: {gemMissing.length ? gemMissing.join(" · ") : "App Check key check karo"}.
+                  <br /><span className="text-neutral-500">Console se values laake repo Variables me daalo — details SETUP-GEMINI.md me. (Ye sirf AI ke liye hai, login email/password se hi hota hai.)</span>
                 </p>
               )}
-              <div className="flex gap-2 mt-2 items-center">
-                <input value={gemModel} onChange={(e) => setGemModel(e.target.value)} placeholder="gemini-4-hydrogen"
-                  className="flex-1 min-w-0 bg-black/30 border border-white/10 rounded-lg px-2.5 py-1.5 text-[12px] outline-none focus:border-lime-400/60" />
-                <Btn kind="ghost" onClick={saveGemModel}>Model</Btn>
-              </div>
             </>
           ) : (
-            <>
-              <p className="text-[11px] text-neutral-400 mb-2">Google se login karo — Gemini models (free Spark plan) automatic use honge, koi custom API key nahi.</p>
-              <Btn className="w-full" onClick={connectGoogle} disabled={gemBusy}>{gemBusy ? "…" : "Sign in with Google"}</Btn>
-              {!isGeminiReady() && gemMissing.length > 0 && (
-                <p className="text-[10px] text-amber-300/90 mt-2 leading-snug">Console setup pending: {gemMissing.join(" · ")}</p>
-              )}
-            </>
+            <p className="text-[11px] text-neutral-400 leading-snug">Login karte hi Gemini automatic on ho jata hai (existing email/password login — Google login ki zaroorat nahi).</p>
           )}
           {gemMsg && <p className="text-[11px] text-lime-300 mt-2">{gemMsg}</p>}
         </div>

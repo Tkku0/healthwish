@@ -80,7 +80,7 @@ export function clearAI() {
   for (const k of [PREFS.base, PREFS.key, PREFS.model, PREFS.prompt]) localStorage.removeItem(k);
 }
 
-// Gemini via Firebase AI Logic is active when signed in (Google/email account) and App Check + web app are configured.
+// Gemini via Firebase AI Logic is active when logged in (email/password session) and App Check + web app are configured.
 export function geminiActive() {
   return isGeminiReady() && !!getSession();
 }
