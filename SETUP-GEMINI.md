@@ -1,9 +1,30 @@
-# Gemini via Firebase AI Logic — console setup (one time)
+# AI setup — AntiGravity Bridge (recommended) / Firebase Gemini (fallback)
 
 HealthWish web me app login **pehle jaisa email/password** hi hai — Google login nahi.
-Google/Firebase sirf **AI ke liye** use hota hai: login karne ke baad food photo scanner, auto-calorie/macros,
-Coach — sab Firebase AI Logic ke through Gemini se automatically chalte hain, koi custom API key nahi.
-Purana custom API setup saved rahe to wo **fallback** ban jata hai.
+
+## Option A (recommended): AntiGravity Bridge — is phone par, koi API key nahi
+
+Ye phone ke Antigem/Antigravity Google login (`~/.gemini/jetski-standalone-oauth-token`) ko use karke
+ek local OpenAI-compatible endpoint banata hai. Food photo scanner (vision), auto kcal/macros aur Coach
+sab isi se chalte hain. Login email/password hi rehta hai.
+
+1. Phone par Antigem app me Google account logged-in ho (jisse Antigravity models chalte hain).
+2. Terminal me bridge start karo:
+   ```sh
+   cd .../projects/healthwish/antigravity-bridge
+   sh start.sh
+   ```
+   Check: `sh start.sh status` → `ONLINE` + account email.
+3. HealthWish kholo → **Settings → AI Assistant ✨ → AntiGravity Bridge** card → model choose karo →
+   **Use Bridge** → **Test 🔌**.
+4. Chrome local network permission maange to **Allow** karo.
+
+Details / troubleshooting: [`antigravity-bridge/README.md`](antigravity-bridge/README.md).
+Bridge band ho to AI offline ho jayega jab tak `sh start.sh` dobara na chalao.
+
+---
+
+## Option B (fallback): Gemini via Firebase AI Logic — console setup (one time)
 
 Code ready hai. Neeche ke Firebase console steps ek baar karne hain (project `healthwish-6ca22`).
 

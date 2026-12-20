@@ -10,6 +10,7 @@ import {
   PRESETS, DEFAULT_RULES, getAI, saveAI, clearAI, isConfigured, testAI, parseFoodInput, estimateKcal,
   estimateMealNutrition, analyzeFoodPhoto, storeShared, usingShared, istSlot, istNow, getTone, setTone,
   coupleCompareOn, setCoupleCompare, coachMessage, coachChat, coachAgent, coachAgentVision, geminiActive,
+  engineLabel, bridgeActive, saveBridgeAI, clearBridgeAI, BRIDGE_BASE_URL, BRIDGE_DEFAULT_MODEL,
 } from "./lib/ai.js";
 import { getSession, emailAuth, logout as authLogout, getValidToken } from "./lib/firebaseAuth.js";
 import { getGeminiModelName, setGeminiModelName, geminiMissingParts, getFirebaseSetup, saveFirebaseSetup } from "./lib/firebaseClient.js";
@@ -2934,7 +2935,49 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
   const [key, setKey] = useState(ai.apiKey ? "••••••••••" : "");
   const [model, setModel] = useState(ai.model || Object.values(PRESETS)[0]?.[1] || "");
   const [testing, setTesting] = useState(false);
-  const [status, setStatus] = useState(geminiActive() ? `Gemini active ✓ (${getGeminiModelName()})` : isConfigured() ? "Saved setup active ✓" : "AI setup nahi — neeche key dalo ya Gemini complete karo 🔑");
+  const [status, setStatus] = useState(() => {
+    const label = engineLabel();
+    return label === "Manual" ? "AI setup nahi — AntiGravity Bridge on karo ya key dalo 🔑" : `${label} active ✓`;
+  });
+  const [bridgeOn, setBridgeOn] = useState(() => bridgeActive());
+  const [bridgeInfo, setBridgeInfo] = useState({ state: "checking", info: null, models: [], error: "" });
+  const [bridgeModel, setBridgeModel] = useState(() => (bridgeActive() ? ai.model : BRIDGE_DEFAULT_MODEL));
+  const probeBridge = async () => {
+    setBridgeInfo((s) => ({ ...s, state: "checking", error: "" }));
+    try {
+      const root = BRIDGE_BASE_URL.replace(/\/v1$/, "");
+      const hr = await fetch(root + "/health", { cache: "no-store" });
+      const h = await hr.json().catch(() => ({}));
+      if (!hr.ok || !h.ok) throw new Error(h.error || `HTTP ${hr.status}`);
+      let models = [];
+      try {
+        const mr = await fetch(BRIDGE_BASE_URL + "/models", { cache: "no-store" });
+        const mj = await mr.json().catch(() => ({}));
+        models = (mj.data || []).map((m) => m.id).filter(Boolean);
+      } catch {}
+      setBridgeInfo({ state: "online", info: h, models, error: "" });
+      const preferred = h.defaultModel || BRIDGE_DEFAULT_MODEL;
+      setBridgeModel((cur) => (models.length && !models.includes(cur) ? (models.includes(preferred) ? preferred : models[0]) : cur));
+    } catch (e) {
+      const m = String(e?.message || e);
+      setBridgeInfo({
+        state: "offline", info: null, models: [],
+        error: /Failed to fetch|NetworkError|load failed/i.test(m) ? "Bridge band hai ya Chrome ne local network block kiya" : m.slice(0, 140),
+      });
+    }
+  };
+  useEffect(() => { probeBridge(); }, []);
+  const useBridge = () => {
+    const m = (bridgeModel || BRIDGE_DEFAULT_MODEL).trim();
+    if (!m) return;
+    saveBridgeAI({ baseUrl: BRIDGE_BASE_URL, model: m });
+    setBridgeOn(true);
+    setBase(BRIDGE_BASE_URL);
+    setKey("••••••••••");
+    setModel(m);
+    setPreset("");
+    setStatus(`AntiGravity Bridge active ✓ (${m})`);
+  };
   const [gemModel, setGemModel] = useState(getGeminiModelName());
   const [gemMsg, setGemMsg] = useState("");
   const gemOn = geminiActive();
@@ -2987,6 +3030,7 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
     if (!/^http/.test(base.trim()) || !model.trim()) { setStatus("Base URL + Model bharo 🙂"); return; }
     if (!k && preset !== "Custom") { setStatus("API Key bhi dalo 🙂"); return; }
     saveAI({ baseUrl: base, apiKey: k || "no-key", model, prompt });
+    setBridgeOn(false);
     setStatus("Saved — Test 🔌 dabao");
     setKey("••••••••••");
   };
@@ -3032,17 +3076,62 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
       {/* AI setup */}
       <Card>
         <p className="font-bold mb-1">AI Assistant ✨</p>
-        <p className={`text-xs mb-3 font-semibold ${status.startsWith("AI connected") || status.startsWith("Saved") ? "text-lime-400" : "text-amber-300"}`}>{status}</p>
+        <p className={`text-xs mb-3 font-semibold ${status.startsWith("AI connected") || status.startsWith("Saved") || status.startsWith("AntiGravity") ? "text-lime-400" : "text-amber-300"}`}>{status}</p>
         {usingShared() && <p className="text-xs text-lime-300 bg-lime-400/10 border border-lime-400/20 rounded-xl px-3 py-2 mb-3">💞 Partner ka AI setup share ho raha hai — duplicate setup ki zaroorat nahi.</p>}
 
-        {/* Gemini via Firebase AI Logic — AI only, app login stays email/password */}
-        <div className={`rounded-xl border px-3 py-3 mb-3 ${gemOn ? "border-lime-400/30 bg-lime-400/[0.07]" : "border-white/10 bg-white/[0.03]"}`}>
-          <p className="text-xs font-bold mb-1">✨ Gemini AI (Firebase AI Logic — automatic, no API key)</p>
+        {/* AntiGravity local bridge — uses phone's existing Google login, no API key */}
+        <div className={`rounded-xl border px-3 py-3 mb-3 ${bridgeOn ? "border-lime-400/30 bg-lime-400/[0.07]" : "border-white/10 bg-white/[0.03]"}`}>
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-bold">🛰️ AntiGravity Bridge (is phone par — no API key)</p>
+            <span className={`text-[10px] shrink-0 mt-0.5 ${bridgeInfo.state === "online" ? "text-lime-300" : bridgeInfo.state === "checking" ? "text-neutral-400" : "text-amber-300"}`}>
+              {bridgeInfo.state === "online" ? "● Online" : bridgeInfo.state === "checking" ? "… checking" : "○ Offline"}
+            </span>
+          </div>
+          {bridgeInfo.state === "online" ? (
+            <>
+              <p className="text-[11px] text-lime-300/90 leading-snug mt-1">
+                Google login active: {bridgeInfo.info?.account || "connected"} · project {bridgeInfo.info?.project || "auto"}
+              </p>
+              <p className="text-[11px] text-neutral-400 leading-snug mt-1">
+                Food photo scanner (vision), auto kcal/macros, Coach — sab isi phone ke bridge se. Koi API key nahi.
+              </p>
+              <div className="flex gap-2 items-center mt-2">
+                <select value={bridgeModel} onChange={(e) => setBridgeModel(e.target.value)}
+                  className="flex-1 min-w-0 bg-black/30 border border-white/10 rounded-lg px-2.5 py-2 text-[12px] outline-none focus:border-lime-400/60">
+                  {(bridgeInfo.models.length ? bridgeInfo.models : [BRIDGE_DEFAULT_MODEL]).map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+                <Btn kind={bridgeOn ? "ghost" : "primary"} onClick={useBridge} disabled={!bridgeModel}>
+                  {bridgeOn ? "Re-apply" : "Use Bridge"}
+                </Btn>
+              </div>
+              {bridgeOn && <p className="text-[11px] text-lime-300 mt-2">Bridge active ✓ — model {model || ai.model}</p>}
+            </>
+          ) : (
+            <>
+              <p className="text-[11px] text-amber-300 leading-snug mt-1">
+                {bridgeInfo.state === "checking" ? "Bridge check ho raha hai…" : `${bridgeInfo.error || "Bridge offline"} — ${BRIDGE_BASE_URL}`}
+              </p>
+              <p className="text-[11px] text-neutral-400 leading-snug mt-1">
+                Phone par Antigem/Antigravity Google login ke baad terminal me chalao:
+                <br /><code className="text-lime-300">sh antigravity-bridge/start.sh</code>
+                <br />Chrome local network permission maange to Allow karo.
+              </p>
+              <div className="flex gap-2 mt-2">
+                <Btn kind="ghost" className="flex-1" onClick={probeBridge} disabled={bridgeInfo.state === "checking"}>{bridgeInfo.state === "checking" ? "Checking…" : "Check again 🔄"}</Btn>
+              </div>
+              {bridgeOn && <p className="text-[11px] text-amber-300 mt-2">Bridge selected hai par abhi offline — phone me start script chalao.</p>}
+            </>
+          )}
+        </div>
+
+        {/* Gemini via Firebase AI Logic — optional fallback, AI only, app login stays email/password */}
+        <div className={`rounded-xl border px-3 py-3 mb-3 ${gemOn && !bridgeOn ? "border-lime-400/30 bg-lime-400/[0.07]" : "border-white/10 bg-white/[0.03]"}`}>
+          <p className="text-xs font-bold mb-1">✨ Gemini AI (Firebase AI Logic — fallback, no API key)</p>
           {auth ? (
             <>
               {gemOn ? (
                 <>
-                  <p className="text-[11px] text-lime-300 leading-snug mb-2">Gemini chal raha hai — food photo scanner, auto calories, macro estimate, Coach sab isi se. Custom API ki zaroorat nahi (saved ho to fallback ban jayega).</p>
+                  <p className="text-[11px] text-lime-300 leading-snug mb-2">{bridgeOn ? "AntiGravity Bridge primary hai; bridge fail ho to ye Gemini fallback ban jayega." : "Gemini chal raha hai — food photo scanner, auto calories, macro estimate, Coach sab isi se. Custom API ki zaroorat nahi (saved ho to fallback ban jayega)."}</p>
                   <div className="flex gap-2 items-center">
                     <input value={gemModel} onChange={(e) => setGemModel(e.target.value)} placeholder="gemini-4-hydrogen"
                       className="flex-1 min-w-0 bg-black/30 border border-white/10 rounded-lg px-2.5 py-1.5 text-[12px] outline-none focus:border-lime-400/60" />
@@ -3072,7 +3161,7 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
           {gemMsg && <p className="text-[11px] text-lime-300 mt-2">{gemMsg}</p>}
         </div>
 
-        <p className="text-[11px] text-neutral-500 mb-2">Custom API (optional — Gemini ka fallback / dusra provider):</p>
+        <p className="text-[11px] text-neutral-500 mb-2">Custom API (optional — dusra provider / fallback):</p>
         <div className="flex gap-1.5 flex-wrap mb-3">
           {Object.keys(PRESETS).map((k) => <Chip key={k} on={preset === k} onClick={() => applyPreset(k)}>{k.split(" ")[0]}</Chip>)}
           <Chip on={preset === "Custom"} onClick={() => { setPreset("Custom"); setKey(""); }}>⚙️ Custom</Chip>
@@ -3101,7 +3190,7 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
             className="text-xs text-pink-300/90 hover:text-pink-300">💞 Ye setup partner ke saath share karo</button>
           {shareMsg && <p className="text-xs text-lime-300 mt-1">{shareMsg}</p>}
         </div>
-        <button onClick={() => { clearAI(); setKey(""); setBase(""); setModel(""); setStatus("Removed — manual mode"); setPromptOpen(false); setPrompt(DEFAULT_RULES); }}
+        <button onClick={() => { clearAI(); clearBridgeAI(); setBridgeOn(false); setKey(""); setBase(""); setModel(""); setStatus("Removed — manual mode"); setPromptOpen(false); setPrompt(DEFAULT_RULES); }}
           className="mt-2 text-xs text-red-300/80 hover:text-red-300">Clear Saved Setup</button>
         <button onClick={() => setPromptOpen(!promptOpen)} className="mt-3 text-xs text-lime-300/90 flex items-center gap-1">
           {promptOpen ? "▾" : "▸"} AI Prompt {"✏️"} {prompt !== DEFAULT_RULES ? "(custom)" : ""}

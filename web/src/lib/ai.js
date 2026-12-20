@@ -9,7 +9,13 @@ const PREFS = {
   key: "hw_ai_key",
   model: "hw_ai_model",
   prompt: "hw_ai_prompt",
+  bridge: "hw_ai_bridge",
 };
+
+// Local AntiGravity bridge (antigravity-bridge/server.mjs) — no user API key needed.
+export const BRIDGE_BASE_URL = "http://127.0.0.1:8787/v1";
+export const BRIDGE_DEFAULT_MODEL = "gemini-4-hydrogen-sonar";
+const BRIDGE_KEY = "no-key"; // bridge ignores it; satisfies "key saved" checks
 
 export const PRESETS = {
   "Gemini (Google AI Studio)": ["https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"],
@@ -70,14 +76,41 @@ export function usingShared() {
 }
 
 export function saveAI({ baseUrl, apiKey, model, prompt }) {
+  // Saving a custom provider replaces bridge mode; prompt-only saves keep it.
+  if (baseUrl != null || apiKey != null) localStorage.removeItem(PREFS.bridge);
   if (baseUrl != null) localStorage.setItem(PREFS.base, baseUrl.trim().replace(/\/+$/, ""));
   if (apiKey != null) localStorage.setItem(PREFS.key, apiKey.trim());
   if (model != null) localStorage.setItem(PREFS.model, model.trim());
   if (prompt != null) localStorage.setItem(PREFS.prompt, prompt);
 }
 
+// Select the local AntiGravity bridge as the active AI provider (no API key from user).
+export function saveBridgeAI({ baseUrl = BRIDGE_BASE_URL, model = BRIDGE_DEFAULT_MODEL, prompt } = {}) {
+  saveAI({ baseUrl, apiKey: BRIDGE_KEY, model, prompt });
+  localStorage.setItem(PREFS.bridge, "1");
+}
+
+export function clearBridgeAI() {
+  localStorage.removeItem(PREFS.bridge);
+}
+
+function isLoopbackBase(baseUrl) {
+  try {
+    const u = new URL(String(baseUrl || ""));
+    return ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function bridgeActive() {
+  if (localStorage.getItem(PREFS.bridge) !== "1") return false;
+  const a = getAI();
+  return isLoopbackBase(a.baseUrl) && !!a.model;
+}
+
 export function clearAI() {
-  for (const k of [PREFS.base, PREFS.key, PREFS.model, PREFS.prompt]) localStorage.removeItem(k);
+  for (const k of [PREFS.base, PREFS.key, PREFS.model, PREFS.prompt, PREFS.bridge]) localStorage.removeItem(k);
 }
 
 // Gemini via Firebase AI Logic is active when logged in (email/password session) and App Check + web app are configured.
@@ -86,6 +119,7 @@ export function geminiActive() {
 }
 
 export function engineLabel() {
+  if (bridgeActive()) return `AntiGravity · ${getAI().model}`;
   if (geminiActive()) return `Gemini · ${getGeminiModelName()}`;
   if (isConfigured()) return "Custom API";
   return "Manual";
@@ -112,20 +146,14 @@ function extractJsonObject(text) {
   }
 }
 
-async function postJson(cfg, body) {
-  // Signed-in user + Firebase AI Logic configured → Gemini automatically (no API key needed).
-  // If a custom provider is also saved, it is kept as automatic fallback when Gemini fails.
-  if (geminiActive()) {
-    try {
-      const text = await geminiGenerateFromBody(body);
-      // OpenAI-shaped reply so every existing caller/parser keeps working unchanged
-      return JSON.stringify({ choices: [{ message: { role: "assistant", content: text } }] });
-    } catch (e) {
-      const hasCustom = cfg && /^http/.test(cfg.baseUrl || "") && cfg.apiKey && cfg.model;
-      if (!hasCustom) throw e;
-      console.warn("Gemini fail — custom API fallback:", e?.message || e);
-    }
-  }
+// Gemini via Firebase AI Logic (OpenAI-shaped reply so all callers/parsers stay unchanged).
+async function geminiPost(body) {
+  const text = await geminiGenerateFromBody(body);
+  return JSON.stringify({ choices: [{ message: { role: "assistant", content: text } }] });
+}
+
+// Any OpenAI-compatible HTTP endpoint (AntiGravity bridge or user's custom provider).
+async function httpChat(cfg, body) {
   const res = await fetch(cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions", {
     method: "POST",
     headers: {
@@ -148,6 +176,31 @@ async function postJson(cfg, body) {
   const text = (choice && choice.message && choice.message.content) || "";
   if (!text.trim()) throw new Error("Empty reply — try again");
   return text;
+}
+
+async function postJson(cfg, body) {
+  // AntiGravity local bridge is primary when selected in Settings; Gemini (if configured) is fallback.
+  if (bridgeActive()) {
+    try {
+      return await httpChat(cfg, body);
+    } catch (e) {
+      if (!geminiActive()) throw e;
+      console.warn("AntiGravity bridge fail — Gemini fallback:", e?.message || e);
+      return await geminiPost(body);
+    }
+  }
+  // Signed-in user + Firebase AI Logic configured → Gemini automatically (no API key needed).
+  // If a custom provider is also saved, it is kept as automatic fallback when Gemini fails.
+  if (geminiActive()) {
+    try {
+      return await geminiPost(body);
+    } catch (e) {
+      const hasCustom = cfg && /^http/.test(cfg.baseUrl || "") && cfg.apiKey && cfg.model;
+      if (!hasCustom) throw e;
+      console.warn("Gemini fail — custom API fallback:", e?.message || e);
+    }
+  }
+  return httpChat(cfg, body);
 }
 
 async function aiCall(cfg, system, user) {
