@@ -102,25 +102,36 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // Wrap WebView in a padded FrameLayout — Android WebView ignores setPadding() on itself
+        // and otherwise scrolls content right behind the status bar & gesture bar!
+        val webContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#09090F"))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
         webView = createWebView()
-        root.addView(
+        webContainer.addView(
             webView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        root.addView(webContainer)
 
         // Apply exact native insets (status bar, cutout/notch, navigation bar, soft keyboard IME)
-        // so content is NEVER cut off at the top, bottom, sides, or hidden behind the keyboard!
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, windowInsets ->
+        // on the container so WebView's viewport starts strictly below status bar & ends above nav bar!
+        ViewCompat.setOnApplyWindowInsetsListener(webContainer) { v, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or
                     WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime()
             )
             v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
-            windowInsets
+            WindowInsetsCompat.CONSUMED
         }
 
         // Password-only native Compose lock overlay (NO biometrics / fingerprint)
@@ -144,7 +155,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         setContentView(root)
-        ViewCompat.requestApplyInsets(webView)
+        ViewCompat.requestApplyInsets(webContainer)
 
         requestNotificationPermissionIfNeeded()
         setupBackNavigation()
@@ -255,8 +266,8 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
-                    // Ensure native WebView stays synced with insets after initial render
-                    ViewCompat.requestApplyInsets(view)
+                    // Ensure parent container stays synced with system bar insets after page load
+                    (view.parent as? android.view.View)?.let { ViewCompat.requestApplyInsets(it) }
                 }
             }
 

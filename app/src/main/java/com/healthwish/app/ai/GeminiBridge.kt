@@ -147,7 +147,7 @@ class GeminiBridge(private val context: Context) {
         val m = e.message ?: e.javaClass.simpleName
         return when {
             m.contains("403", true) || m.contains("APP_CHECK", true) || m.contains("App Check", true) ->
-                "Firebase App Check token verify nahi hua. Firebase Console > App Check me is app ko allow karo (Debug token logcat me print hota hai)."
+                "Firebase App Check token verify nahi hua. Neeche 'App Check Debug Token' Copy dabao → Firebase Console > App Check > Manage debug tokens me add karke Save karo, phir Test Gemini dabao."
             m.contains("SERVICE_DISABLED", true) || m.contains("firebasevertexai", true) || m.contains("AI Logic", true) || m.contains("not been used", true) ->
                 "Firebase Console > Build > AI Logic > Get started (Gemini Developer API - free tier) enable karo."
             m.contains("NOT_FOUND", true) && m.contains("model", true) ->
