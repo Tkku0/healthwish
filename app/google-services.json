@@ -12,7 +12,20 @@
           "package_name": "com.healthwish.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "160938642203-r9qoup6qho378fal81k7srihpirp9lap.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.healthwish.app",
+            "certificate_hash": "8963a2d458293989490d89967d8b9688f7c22d79"
+          }
+        },
+        {
+          "client_id": "160938642203-1c18n2dbj24fupi8uavmdutfonoshjvh.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCoi_9edMNxWd__lBHb0Kj2sPHOXDaHOiI"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "160938642203-1c18n2dbj24fupi8uavmdutfonoshjvh.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

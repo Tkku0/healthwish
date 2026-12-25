@@ -411,6 +411,9 @@ class MainActivity : AppCompatActivity() {
         fun getStatusInfo(): String = geminiBridge.getStatusInfo()
 
         @JavascriptInterface
+        fun getAppCheckDebugToken(): String = geminiBridge.getAppCheckDebugToken()
+
+        @JavascriptInterface
         fun generate(cbId: String, requestJson: String) {
             val safeId = JSONObject.quote(cbId)
             lifecycleScope.launch {
@@ -446,6 +449,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class JsUtilBridge {
+        @JavascriptInterface
+        fun copyText(text: String) {
+            runOnUiThread {
+                try {
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("HealthWish", text))
+                    android.widget.Toast.makeText(this@MainActivity, "Copied ✓", android.widget.Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Log.w("HealthWish", "Copy failed: ${e.message}")
+                }
+            }
+        }
+
         @JavascriptInterface
         fun shareTextFile(filename: String, mimeType: String, content: String) {
             runOnUiThread {

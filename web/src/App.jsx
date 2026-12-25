@@ -10,7 +10,7 @@ import {
   PRESETS, DEFAULT_RULES, getAI, saveAI, clearAI, isConfigured, testAI, parseFoodInput, estimateKcal,
   estimateMealNutrition, analyzeFoodPhoto, storeShared, usingShared, istSlot, istNow, getTone, setTone,
   coupleCompareOn, setCoupleCompare, coachMessage, coachChat, coachAgent, coachAgentVision,
-  isNativeGeminiAvailable, isUsingNativeGemini, getGeminiModel, setGeminiModel, getAiMode, setAiMode, getAppCheckHint,
+  isNativeGeminiAvailable, isUsingNativeGemini, getGeminiModel, setGeminiModel, getAiMode, setAiMode, getAppCheckHint, getAppCheckDebugToken,
 } from "./lib/ai.js";
 import {
   getSession, emailAuth, googleAuth, isNativeGoogleAvailable, isGoogleAuthConfigured, logout as authLogout, getValidToken,
@@ -3081,6 +3081,16 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
     setTimeout(() => setCsvMsg(""), 3000);
   };
   const appCheckHint = nativeGemini ? getAppCheckHint() : "";
+  const debugToken = nativeGemini ? getAppCheckDebugToken() : "";
+  const copyDebugToken = () => {
+    if (!debugToken) return;
+    if (window.AndroidBridge && window.AndroidBridge.copyText) {
+      window.AndroidBridge.copyText(debugToken);
+    } else if (navigator.clipboard) {
+      navigator.clipboard.writeText(debugToken).catch(() => {});
+    }
+    setStatus("App Check debug token copied ✓");
+  };
   const isLockOn = nativeGemini ? (nativeLockOn || !!lockHash) : !!lockHash;
 
   return (
@@ -3097,7 +3107,7 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
       {/* AI setup */}
       <Card>
         <p className="font-bold mb-1">AI Assistant ✨</p>
-        <p className={`text-xs mb-3 font-semibold ${status.startsWith("AI connected") || status.startsWith("Saved") || status.startsWith("Google Gemini") ? "text-lime-400" : "text-amber-300"}`}>{status}</p>
+        <p className={`text-xs mb-3 font-semibold ${status.startsWith("AI connected") || status.startsWith("Saved") || status.startsWith("Google Gemini") || status.startsWith("App Check debug token copied") ? "text-lime-400" : "text-amber-300"}`}>{status}</p>
 
         {nativeGemini && (
           <div className="mb-3 rounded-2xl bg-emerald-400/10 border border-emerald-400/25 p-3 space-y-2.5">
@@ -3125,6 +3135,15 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
               <Btn className="flex-1" onClick={() => { setGeminiModel(geminiModel); setAiMode("auto"); setAiModeState("auto"); setStatus(`Google Gemini automatic (${geminiModel.trim() || "gemini-2.5-flash"}) ✓`); }}>Save Model</Btn>
               <Btn kind="ghost" className="flex-1" onClick={runTest} disabled={testing}>{testing ? "…" : "Test Gemini"}</Btn>
             </div>
+            {debugToken && (
+              <div className="rounded-xl bg-black/35 border border-white/10 px-2.5 py-2 flex items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <p className="text-[9px] text-neutral-400">App Check Debug Token (Firebase Console → App Check → Manage debug tokens)</p>
+                  <p className="text-[10px] font-mono text-emerald-200 truncate">{debugToken}</p>
+                </div>
+                <button onClick={copyDebugToken} className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-400/20 border border-emerald-400/40 text-[10px] font-semibold text-emerald-200">Copy</button>
+              </div>
+            )}
             {appCheckHint && (
               <p className="text-[10px] text-neutral-400 leading-snug break-all">{appCheckHint}</p>
             )}

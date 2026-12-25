@@ -143,6 +143,15 @@ export function getAppCheckHint() {
   return "";
 }
 
+export function getAppCheckDebugToken() {
+  try {
+    if (typeof window !== "undefined" && window.AndroidAI && window.AndroidAI.getAppCheckDebugToken) {
+      return String(window.AndroidAI.getAppCheckDebugToken() || "");
+    }
+  } catch {}
+  return "";
+}
+
 function callNativeGemini(payload) {
   return new Promise((resolve, reject) => {
     if (!isNativeGeminiAvailable()) {

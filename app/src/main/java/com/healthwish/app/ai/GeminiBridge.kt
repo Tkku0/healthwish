@@ -37,9 +37,26 @@ class GeminiBridge(private val context: Context) {
         prefs.edit().putString(KEY_MODEL, cleaned).apply()
     }
 
+    fun getAppCheckDebugToken(): String {
+        if (!BuildConfig.DEBUG) return ""
+        return try {
+            val persistenceKey = com.google.firebase.FirebaseApp.getInstance().persistenceKey
+            val storeName = "com.google.firebase.appcheck.debug.store.$persistenceKey"
+            val sp = context.getSharedPreferences(storeName, Context.MODE_PRIVATE)
+            sp.getString("com.google.firebase.appcheck.debug.DEBUG_SECRET", "") ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
     fun getStatusInfo(): String {
-        val mode = if (BuildConfig.DEBUG) "Debug build (App Check debug token logcat me dekho)" else "Release (Play Integrity App Check)"
-        return "Model: ${getModel()} · $mode"
+        return if (BuildConfig.DEBUG) {
+            val tok = getAppCheckDebugToken()
+            if (tok.isNotBlank()) "Model: ${getModel()} · Debug App Check ready"
+            else "Model: ${getModel()} · Debug build (Test Gemini dabate hi App Check token ban jayega)"
+        } else {
+            "Model: ${getModel()} · Release (Play Integrity App Check)"
+        }
     }
 
     suspend fun generateFromJson(requestJson: String): String = withContext(Dispatchers.IO) {
