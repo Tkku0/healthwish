@@ -4,6 +4,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -43,8 +46,33 @@ jobs:
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
 
-      - name: Upload APK
+      - name: Copy APK with clean name
+        run: cp app/build/outputs/apk/debug/app-debug.apk HealthWish-v2.0.apk
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: HealthWish-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: HealthWish-v2.0.apk
+
+      - name: Publish GitHub Release v2.0-hybrid
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA1=$(keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android 2>/dev/null | grep "SHA1:" | awk '{print $2}' || echo "N/A")
+          SHA256=$(keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android 2>/dev/null | grep "SHA256:" | awk '{print $2}' || echo "N/A")
+          NOTES="Full HealthWish web app bundled as a native Android APK (v2.0-hybrid):
+          - Edge-to-edge safe areas (no top/bottom screen cutoff)
+          - Password-only App Lock (all biometric/fingerprint unlock removed)
+          - Native Google Sign-In (Credential Manager + Firebase Auth) + Email login
+          - Automatic Google Gemini AI via Firebase AI Logic (no API key needed in APK)
+          - Native camera/gallery food scanner & CSV/JSON share sheet
+
+          **Debug APK SHA-1:** \`${SHA1}\`
+          **Debug APK SHA-256:** \`${SHA256}\`"
+          if gh release view v2.0-hybrid >/dev/null 2>&1; then
+            gh release upload v2.0-hybrid HealthWish-v2.0.apk --clobber
+            gh release edit v2.0-hybrid --notes "$NOTES" --latest
+          else
+            gh release create v2.0-hybrid HealthWish-v2.0.apk --title "HealthWish v2.0 Hybrid" --notes "$NOTES" --latest
+          fi
