@@ -7,56 +7,81 @@ plugins {
 
 android {
     namespace = "com.healthwish.app"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.healthwish.app"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0-personal"
-        // arm64 OnePlus / Realme optimized: arm64-v8a first
+        targetSdk = 35
+        versionCode = 2
+        versionName = "2.0-hybrid"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
+
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
         debug {
-            // no suffix for personal use - keeps google-services.json matching
+            // Keep package matching google-services.json
         }
     }
-    buildFeatures { compose = true }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    androidResources {
+        noCompress += listOf("html", "js", "css", "json", "png", "svg", "webmanifest", "woff2")
+    }
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
+    val composeBom = platform("androidx.compose:compose-bom:2024.09.02")
     implementation(composeBom)
-    androidTestImplementation(composeBom)
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")
-    implementation("androidx.compose.material3:material3:1.2.1")
-    implementation("androidx.compose.material:material-icons-extended:1.6.7")
-    implementation("androidx.navigation:navigation-compose:2.7.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.3")
     implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.fragment:fragment-ktx:1.8.2")
-    // Firebase - realtime sync for couple
-    implementation(platform("com.google.firebase:firebase-bom:33.1.2"))
-    implementation("com.google.firebase:firebase-auth-ktx")
-    implementation("com.google.firebase:firebase-firestore-ktx")
-    implementation("com.google.firebase:firebase-storage-ktx")
-    // Biometric App Lock
-    implementation("androidx.biometric:biometric:1.2.0-alpha05")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+
+    // WebViewAssetLoader for serving bundled web app over HTTPS origin
+    implementation("androidx.webkit:webkit:1.12.1")
+
+    // Encrypted storage for password-only app lock (NO biometrics)
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
-    // Backup worker + export
-    implementation("androidx.work:work-runtime-ktx:2.9.0")
-    implementation("com.google.code.gson:gson:2.11.0")
+
+    // Firebase (main modules, no deprecated -ktx) — Auth + Firebase AI Logic (Gemini) + App Check
+    implementation(platform("com.google.firebase:firebase-bom:33.15.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-ai")
+    implementation("com.google.firebase:firebase-appcheck-playintegrity")
+    implementation("com.google.firebase:firebase-appcheck-debug")
+
+    // Coroutines support for Firebase Tasks
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
+    // Native Google Sign-In via Credential Manager
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }

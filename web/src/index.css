@@ -6,10 +6,15 @@
   --hw-ink: #ecedf5;
   --hw-lime: #a8ee4a;
   --hw-emerald: #34d399;
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
 }
 
 html, body, #root {
-  height: 100%;
+  min-height: 100%;
+  height: auto;
 }
 
 body {
@@ -788,7 +793,7 @@ input:focus, textarea:focus, select:focus {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(92px + env(safe-area-inset-bottom));
+  bottom: calc(90px + var(--sab));
   width: min(calc(100% - 22px), 512px);
   z-index: 30;
   display: flex;
@@ -800,3 +805,17 @@ input:focus, textarea:focus, select:focus {
   backdrop-filter: blur(16px) saturate(1.15);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);
 }
+
+.hw-safe-top { padding-top: max(18px, calc(12px + var(--sat))); }
+.hw-safe-nav { bottom: max(12px, calc(8px + var(--sab))); }
+.hw-safe-page { padding-bottom: calc(124px + var(--sab)); }
+.hw-safe-sheet { padding-bottom: max(22px, calc(14px + var(--sab))); }
+.hw-safe-screen {
+  min-height: 100dvh;
+  padding-top: max(24px, var(--sat));
+  padding-bottom: max(24px, var(--sab));
+  padding-left: max(24px, var(--sal));
+  padding-right: max(24px, var(--sar));
+}
+.hw-safe-nudge { top: max(12px, calc(8px + var(--sat))); }
+

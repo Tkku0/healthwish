@@ -10,8 +10,11 @@ import {
   PRESETS, DEFAULT_RULES, getAI, saveAI, clearAI, isConfigured, testAI, parseFoodInput, estimateKcal,
   estimateMealNutrition, analyzeFoodPhoto, storeShared, usingShared, istSlot, istNow, getTone, setTone,
   coupleCompareOn, setCoupleCompare, coachMessage, coachChat, coachAgent, coachAgentVision,
+  isNativeGeminiAvailable, isUsingNativeGemini, getGeminiModel, setGeminiModel, getAiMode, setAiMode, getAppCheckHint,
 } from "./lib/ai.js";
-import { getSession, emailAuth, logout as authLogout, getValidToken } from "./lib/firebaseAuth.js";
+import {
+  getSession, emailAuth, googleAuth, isNativeGoogleAvailable, isGoogleAuthConfigured, logout as authLogout, getValidToken,
+} from "./lib/firebaseAuth.js";
 import { dailyScore, weeklyScore, monthlyScore, sleepHours, screenHours, taskScheduled } from "./lib/score.js";
 import { getNotifyCfg, saveNotifyCfg, notifGranted, askNotif, notify, tickWater, tickMed, getTonePref, setTonePref, playTone, primeAudio, saveCustomTone } from "./lib/reminders.js";
 
@@ -149,7 +152,7 @@ export default function App() {
   useEffect(() => {
     const h = (e) => { e.preventDefault(); setInstallEvt(e); };
     window.addEventListener("beforeinstallprompt", h);
-    if ("serviceWorker" in navigator) {
+    if ("serviceWorker" in navigator && !window.AndroidBridge) {
       navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
     }
     return () => window.removeEventListener("beforeinstallprompt", h);
@@ -267,7 +270,18 @@ export default function App() {
     } catch {}
   }, [day?.id]); // eslint-disable-line
 
-  if (lockHash && !unlocked) return <LockScreen hash={lockHash} onOk={() => setUnlocked(true)} />;
+  // Native Android back button: return true if handled inside web app
+  useEffect(() => {
+    window.__hwBackPress = () => {
+      if (tab !== "today") { setTab("today"); setDateKey(todayKey()); return true; }
+      if (dateKey !== todayKey()) { setDateKey(todayKey()); return true; }
+      return false;
+    };
+    return () => { delete window.__hwBackPress; };
+  }, [tab, dateKey]);
+
+  const hasNativeLock = typeof window !== "undefined" && !!window.AndroidLock;
+  if (!hasNativeLock && lockHash && !unlocked) return <LockScreen hash={lockHash} onOk={() => setUnlocked(true)} />;
   if (!auth && !skipAuth) return <AuthScreen onAuth={async (email) => { setAuth(getSession()); try { await registerMembership(email); } catch {} }} onSkip={() => { localStorage.setItem("hw_skip_auth", "1"); setSkipAuth(true); }} />;
   if (!profile) return <ProfileGate onPick={(p) => { localStorage.setItem("hw_profile", p); setProfile(p); }} installEvt={installEvt} />;
 
@@ -353,7 +367,7 @@ export default function App() {
   };
 
   const nav = (
-    <nav className="fixed bottom-3 inset-x-0 z-40 px-4">
+    <nav className="fixed hw-safe-nav inset-x-0 z-40 px-4">
       <div className="max-w-lg mx-auto">
         <div className="hw-dock grid grid-cols-4 p-1.5 gap-1">
           {[
@@ -373,10 +387,10 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-full pb-32">
+    <div className="min-h-full hw-safe-page">
       <NudgePoller profile={profile} />
       <ReminderEngine day={day} profile={profile} />
-      <div className="max-w-lg mx-auto px-4 pt-6">
+      <div className="max-w-lg mx-auto px-4 hw-safe-top">
         <Header profile={profile} switchProfile={() => { localStorage.removeItem("hw_profile"); setProfile(""); }}
           dateKey={dateKey} onPrev={() => setDateKey(shiftDateKey(dateKey, -1))}
           onNext={() => dateKey !== todayKey() && setDateKey(shiftDateKey(dateKey, 1))}
@@ -432,16 +446,16 @@ function LockScreen({ hash, onOk }) {
     else { setErr(true); setPin(""); setTimeout(() => setErr(false), 1200); }
   };
   return (
-    <div className="min-h-full flex flex-col items-center justify-center px-6">
+    <div className="hw-safe-screen flex flex-col items-center justify-center">
       <div className="text-5xl mb-4">🔒</div>
       <h1 className="text-lg font-semibold mb-1">HealthWish Locked</h1>
-      <p className="text-xs text-neutral-400 mb-6">PIN daalo</p>
-      <input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-        type="password" inputMode="numeric" placeholder="••••" autoFocus
+      <p className="text-xs text-neutral-400 mb-6">Sirf screen lock password daalo</p>
+      <input value={pin} onChange={(e) => setPin(e.target.value.slice(0, 32))}
+        type="password" autoComplete="current-password" placeholder="Password" autoFocus
         onKeyDown={(e) => e.key === "Enter" && pin && submit()}
-        className={`w-40 text-center text-2xl tracking-[0.4em] bg-black/30 border rounded-2xl px-3 py-3 outline-none ${err ? "border-red-500 shake" : "border-white/10 focus:border-lime-400/60"}`} />
-      {err && <p className="text-red-400 text-xs mt-3">Galat PIN</p>}
-      <Btn kind="ghost" className="mt-6" onClick={submit} disabled={!pin}>Unlock</Btn>
+        className={`w-64 text-center text-lg tracking-wider bg-black/30 border rounded-2xl px-4 py-3 outline-none ${err ? "border-red-500 shake" : "border-white/10 focus:border-lime-400/60"}`} />
+      {err && <p className="text-red-400 text-xs mt-3">Galat password</p>}
+      <Btn kind="ghost" className="mt-6 w-64" onClick={submit} disabled={!pin}>Unlock</Btn>
     </div>
   );
 }
@@ -449,7 +463,7 @@ function LockScreen({ hash, onOk }) {
 function ProfileGate({ onPick, installEvt }) {
   const [custom, setCustom] = useState("");
   return (
-    <div className="min-h-full flex flex-col items-center justify-center px-6 text-center">
+    <div className="hw-safe-screen flex flex-col items-center justify-center text-center">
       {installEvt && (
         <button onClick={() => installEvt.prompt()}
           className="mb-8 px-5 py-2.5 rounded-full text-sm bg-gradient-to-r from-lime-400 to-emerald-400 text-neutral-900 font-bold shadow-lg shadow-lime-500/20">
@@ -483,7 +497,10 @@ function AuthScreen({ onAuth, onSkip }) {
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
+  const [gBusy, setGBusy] = useState(false);
   const [err, setErr] = useState("");
+  const showGoogle = isNativeGoogleAvailable();
+  const googleReady = isGoogleAuthConfigured();
   const go = async () => {
     if (!email.trim() || pass.length < 6) { setErr("Email + password (6+ chars) do"); return; }
     setBusy(true); setErr("");
@@ -495,20 +512,47 @@ function AuthScreen({ onAuth, onSkip }) {
     }
     setBusy(false);
   };
+  const goGoogle = async () => {
+    setGBusy(true); setErr("");
+    try {
+      const sess = await googleAuth();
+      await onAuth(sess.email);
+    } catch (e) {
+      setErr(String(e.message || e));
+    }
+    setGBusy(false);
+  };
   return (
-    <div className="min-h-full flex flex-col items-center justify-center px-6 text-center">
+    <div className="hw-safe-screen flex flex-col items-center justify-center text-center">
       <div className="w-20 h-20 mb-5 rounded-[1.75rem] bg-gradient-to-br from-lime-300 via-emerald-400 to-teal-400 p-[2px] shadow-[0_18px_50px_-18px_rgba(74,222,128,0.55)]">
         <div className="w-full h-full rounded-[1.65rem] bg-[#0c0c13] flex items-center justify-center text-4xl">💚</div>
       </div>
       <h1 className="text-4xl font-extrabold hw-gradient-text tracking-tight">HealthWish</h1>
-      <p className="text-sm text-neutral-400 mt-2.5 mb-8">Apne account se login karo</p>
+      <p className="text-sm text-neutral-400 mt-2.5 mb-7">Google ya Email se login karo — Gemini AI auto-connect</p>
       <div className="w-full max-w-xs space-y-3 text-left">
-        <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tum@example.com" autoFocus />
+        {showGoogle && (
+          <>
+            <button onClick={goGoogle} disabled={gBusy || busy}
+              className="w-full flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl bg-white text-[#111] font-semibold text-sm shadow-lg active:scale-[0.98] transition disabled:opacity-50">
+              <span className="text-base font-extrabold text-[#4285F4]">G</span>
+              <span>{gBusy ? "Google login…" : "Continue with Google"}</span>
+            </button>
+            {!googleReady && (
+              <p className="text-[10px] text-amber-300/90 text-center leading-snug">
+                Firebase Console me Google Sign-In + SHA-1 enable karke updated google-services.json daalo.
+              </p>
+            )}
+            <div className="flex items-center gap-2 text-[10px] text-neutral-500 py-0.5">
+              <span className="flex-1 h-px bg-white/10" />ya email password se<span className="flex-1 h-px bg-white/10" />
+            </div>
+          </>
+        )}
+        <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tum@example.com" />
         <Field label="Password" type="password" value={pass} onChange={(e) => setPass(e.target.value)}
           placeholder="••••••"
           onKeyDown={(e) => e.key === "Enter" && go()} />
         {err && <p className="text-xs text-red-300">{err}</p>}
-        <Btn className="w-full" onClick={go} disabled={busy}>{busy ? "…" : "Login →"}</Btn>
+        <Btn className="w-full" onClick={go} disabled={busy || gBusy}>{busy ? "…" : "Login →"}</Btn>
         <button onClick={onSkip} className="w-full text-[11px] text-neutral-500 py-1">Abhi login karna nahi — manual mode me jao →</button>
       </div>
     </div>
@@ -792,7 +836,7 @@ function NudgeButton({ profile, partner }) {
         className="shrink-0 w-11 rounded-2xl bg-white/5 border border-white/10 text-base hover:border-lime-400/40 transition" title="Reminder bhejo">🔔</button>
       {open && createPortal(
         <div className="fixed inset-0 z-[70] flex items-end bg-black/60 backdrop-blur-sm" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); }}>
-          <div className="w-full max-w-lg mx-auto hw-sheet p-5 pb-8" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-lg mx-auto hw-sheet p-5 hw-safe-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
               <p className="font-bold">🔔 {partner} ko reminder</p>
               <button onClick={() => setOpen(false)} className="w-9 h-9 rounded-full bg-white/5 border border-white/10">✕</button>
@@ -840,7 +884,7 @@ function NudgePoller({ profile }) {
   }, [profile]);
   if (!msg) return null;
   return (
-    <div className="fixed top-3 left-0 right-0 z-[65] px-4">
+    <div className="fixed hw-safe-nudge left-0 right-0 z-[65] px-4">
       <div className="max-w-lg mx-auto rounded-2xl bg-[#141420]/95 border border-lime-400/40 px-4 py-3 flex items-center gap-3 shadow-2xl hw-fade-in">
         <span className="text-xl">🔔</span>
         <div className="flex-1 min-w-0 text-sm"><b>{msg.from}</b><span className="text-neutral-300"> — {msg.text}</span></div>
@@ -1495,7 +1539,7 @@ function TaskEditSheet({ task, onSave, onClose, onDelete }) {
   const [dur, setDur] = useState(String(task.durMin || ""));
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-lg mx-auto hw-sheet p-5 pb-8 space-y-3" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-lg mx-auto hw-sheet p-5 hw-safe-sheet space-y-3" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <p className="font-bold text-lg">✏️ Habit edit</p>
           <button onClick={onClose} className="w-9 h-9 rounded-full bg-white/5 border border-white/10">✕</button>
@@ -2887,11 +2931,17 @@ function BackupCard({ profile }) {
         health: healthLocal(profile),
         nofap,
       };
-      const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `healthwish-backup-${profile}-${todayKey()}.json`;
-      a.click(); URL.revokeObjectURL(a.href);
+      const jsonStr = JSON.stringify(data);
+      const fname = `healthwish-backup-${profile}-${todayKey()}.json`;
+      if (window.AndroidBridge && window.AndroidBridge.shareTextFile) {
+        window.AndroidBridge.shareTextFile(fname, "application/json", jsonStr);
+      } else {
+        const blob = new Blob([jsonStr], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = fname;
+        a.click(); URL.revokeObjectURL(a.href);
+      }
     } catch (e) { alert("Export fail: " + e.message); }
     setBusy("");
   };
@@ -2928,16 +2978,26 @@ function BackupCard({ profile }) {
 
 function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, setLock, installEvt, recent, auth, onLogout }) {
   const ai = useMemo(getAI, []);
+  const nativeGemini = isNativeGeminiAvailable();
+  const [aiMode, setAiModeState] = useState(() => getAiMode());
+  const [geminiModel, setGeminiModelState] = useState(() => getGeminiModel());
   const [preset, setPreset] = useState(Object.keys(PRESETS).find((k) => PRESETS[k][0] === localStorage.getItem("hw_ai_base")) || "");
   const [base, setBase] = useState(ai.baseUrl);
   const [key, setKey] = useState(ai.apiKey ? "••••••••••" : "");
   const [model, setModel] = useState(ai.model || Object.values(PRESETS)[0]?.[1] || "");
   const [testing, setTesting] = useState(false);
-  const [status, setStatus] = useState(isConfigured() ? "Saved setup active ✓" : "AI setup nahi — neeche key dalo 🔑");
+  const [status, setStatus] = useState(() => {
+    if (isUsingNativeGemini()) return `Google Gemini automatic (${getGeminiModel()}) ✓`;
+    return isConfigured() ? "Saved setup active ✓" : "AI setup nahi — neeche key dalo 🔑";
+  });
   const [prompt, setPrompt] = useState(ai.prompt || DEFAULT_RULES);
   const [promptOpen, setPromptOpen] = useState(false);
+  const [customAiOpen, setCustomAiOpen] = useState(!nativeGemini);
   const [pinText, setPinText] = useState("");
   const [pinMsg, setPinMsg] = useState("");
+  const [nativeLockOn, setNativeLockOn] = useState(() => {
+    try { return !!(window.AndroidLock && window.AndroidLock.isEnabled()); } catch { return false; }
+  });
   const [csvMsg, setCsvMsg] = useState("");
   const [shareMsg, setShareMsg] = useState("");
   const [mTargets, setMTargets] = useState(() => macroTargets());
@@ -2974,14 +3034,29 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
   };
   const runTest = async () => {
     setTesting(true); setStatus("Testing…");
-    try { setStatus(`AI connected ✓ (${await testAI().catch((e) => "FAIL: " + e.message)})`); }
+    try { setStatus(`AI connected ✓ (${await testAI()})`); }
     catch (e) { setStatus("Failed: " + e.message); }
     setTesting(false);
   };
   const setPin = async () => {
-    if (pinText.length < 4) { setPinMsg("4+ digit PIN"); return; }
-    localStorage.setItem("hw_lock_hash", await sha256(pinText));
-    setLock(await sha256(pinText)); setPinText(""); setPinMsg("Lock on ✓");
+    const pw = pinText.trim();
+    if (pw.length < 4) { setPinMsg("Kam se kam 4 characters ka password dalo"); return; }
+    const h = await sha256(pw);
+    if (window.AndroidLock && window.AndroidLock.savePassword) {
+      window.AndroidLock.savePassword(pw);
+      setNativeLockOn(true);
+    }
+    localStorage.setItem("hw_lock_hash", h);
+    setLock(h); setPinText(""); setPinMsg("Password lock ON ✓ (sirf password se unlock hoga)");
+  };
+  const clearPin = () => {
+    if (window.AndroidLock && window.AndroidLock.clearPassword) {
+      window.AndroidLock.clearPassword();
+      setNativeLockOn(false);
+    }
+    localStorage.removeItem("hw_lock_hash");
+    setLock("");
+    setPinMsg("Lock off");
   };
   const exportCsv = () => {
     if (!recent.length) { setCsvMsg("Pehle kuch log karo"); return; }
@@ -2991,14 +3066,22 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
       const dm = dayMacros(d);
       return [d.dateKey, d.breakfast, d.breakfastKcal, d.lunch, d.lunchKcal, d.dinner, d.dinnerKcal, d.snacks, d.snacksKcal, dayTotal(d), dm.protein, dm.carbs, dm.fat, dm.fiber, dm.sugar, d.waterGlasses, d.wakeupTime, d.sleepTime, d.weightKg, d.dayNote].map(q).join(",");
     });
-    const blob = new Blob([`\uFEFF${[cols.join(","), ...rows].join("\n")}`], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `healthwish_${profile}_${todayKey()}.csv`;
-    a.click();
+    const csv = `\uFEFF${[cols.join(","), ...rows].join("\n")}`;
+    const fname = `healthwish_${profile}_${todayKey()}.csv`;
+    if (window.AndroidBridge && window.AndroidBridge.shareTextFile) {
+      window.AndroidBridge.shareTextFile(fname, "text/csv", csv);
+    } else {
+      const blob = new Blob([csv], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = fname;
+      a.click();
+    }
     setCsvMsg(`Exported ${recent.length} days ✓`);
     setTimeout(() => setCsvMsg(""), 3000);
   };
+  const appCheckHint = nativeGemini ? getAppCheckHint() : "";
+  const isLockOn = nativeGemini ? (nativeLockOn || !!lockHash) : !!lockHash;
 
   return (
     <div className="space-y-4 hw-fade-in">
@@ -3014,38 +3097,81 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
       {/* AI setup */}
       <Card>
         <p className="font-bold mb-1">AI Assistant ✨</p>
-        <p className={`text-xs mb-3 font-semibold ${status.startsWith("AI connected") || status.startsWith("Saved") ? "text-lime-400" : "text-amber-300"}`}>{status}</p>
-        {usingShared() && <p className="text-xs text-lime-300 bg-lime-400/10 border border-lime-400/20 rounded-xl px-3 py-2 mb-3">💞 Partner ka AI setup share ho raha hai — duplicate setup ki zaroorat nahi.</p>}
-        <div className="flex gap-1.5 flex-wrap mb-3">
-          {Object.keys(PRESETS).map((k) => <Chip key={k} on={preset === k} onClick={() => applyPreset(k)}>{k.split(" ")[0]}</Chip>)}
-          <Chip on={preset === "Custom"} onClick={() => { setPreset("Custom"); setKey(""); }}>⚙️ Custom</Chip>
-        </div>
-        <div className="space-y-3">
-          <Field label="Base URL" value={base} onChange={(e) => setBase(e.target.value)} placeholder={preset === "Custom" ? "http://192.168.1.5:1234/v1" : "https://api.groq.com/openai/v1"} />
-          {preset === "Custom" && (
-            <p className="text-[11px] text-neutral-400 -mt-1.5">Koi bhi OpenAI-compatible chat API chalega — LM Studio, Ollama (<code className="text-lime-300">Ollama base + /v1</code>, same device pe localhost), OpenWebUI, LiteLLM, vLLM, Together, Mistral… Endpoint: <b>baseUrl + /chat/completions</b></p>
-          )}
-          <Field label="API Key" value={key} onChange={(e) => setKey(e.target.value)} placeholder={preset === "Custom" ? "khali bhi chalega (local server)" : "gsk_…"} />
-          <Field label="Model" value={model} onChange={(e) => setModel(e.target.value)} placeholder={preset === "Custom" ? "e.g. qwen2.5-7b-instruct" : "openai/gpt-oss-120b"} />
-        </div>
-        <div className="flex gap-2 mt-3">
-          <Btn className="flex-1" onClick={saveConfig}>Save</Btn>
-          <Btn kind="ghost" className="flex-1" onClick={runTest} disabled={testing}>{testing ? "…" : "Test 🔌"}</Btn>
-        </div>
-        <div className="mt-2">
-          <button onClick={async () => {
-            const cfg = getAI();
-            if (!/^http/.test(cfg.baseUrl) || !cfg.apiKey || !cfg.model) { setShareMsg("Pehle apna AI setup Save karo 💡"); return; }
-            try {
-              await setSharedAI({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model, prompt: cfg.prompt });
-              setShareMsg("Partner ke saath share ✓ — uske device pe apne aap chalega");
-            } catch (e) { setShareMsg("Fail: " + e.message); }
-          }}
-            className="text-xs text-pink-300/90 hover:text-pink-300">💞 Ye setup partner ke saath share karo</button>
-          {shareMsg && <p className="text-xs text-lime-300 mt-1">{shareMsg}</p>}
-        </div>
-        <button onClick={() => { clearAI(); setKey(""); setBase(""); setModel(""); setStatus("Removed — manual mode"); setPromptOpen(false); setPrompt(DEFAULT_RULES); }}
-          className="mt-2 text-xs text-red-300/80 hover:text-red-300">Clear Saved Setup</button>
+        <p className={`text-xs mb-3 font-semibold ${status.startsWith("AI connected") || status.startsWith("Saved") || status.startsWith("Google Gemini") ? "text-lime-400" : "text-amber-300"}`}>{status}</p>
+
+        {nativeGemini && (
+          <div className="mb-3 rounded-2xl bg-emerald-400/10 border border-emerald-400/25 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-emerald-300">Google Gemini (Firebase AI Logic)</p>
+                <p className="text-[10px] text-neutral-400">API key daalne ki zaroorat nahi — food scan, calories & Coach sab automatic</p>
+              </div>
+              <Chip on={aiMode !== "custom"} onClick={() => {
+                const next = aiMode === "custom" ? "auto" : "custom";
+                setAiMode(next); setAiModeState(next);
+                setStatus(next === "auto" ? `Google Gemini automatic (${geminiModel}) ✓` : (isConfigured() ? "Custom API active ✓" : "Custom key dalo"));
+              }}>{aiMode !== "custom" ? "ON" : "OFF"}</Chip>
+            </div>
+            <div className="flex gap-1.5 flex-wrap">
+              {["gemini-2.5-flash", "gemini-4-hydrogen", "gemini-2.5-pro"].map((m) => (
+                <Chip key={m} on={geminiModel === m} onClick={() => {
+                  setGeminiModel(m); setGeminiModelState(m);
+                  if (aiMode !== "custom") setStatus(`Google Gemini automatic (${m}) ✓`);
+                }}>{m}</Chip>
+              ))}
+            </div>
+            <Field label="Gemini Model (custom name optional)" value={geminiModel} onChange={(e) => setGeminiModelState(e.target.value)} placeholder="gemini-2.5-flash" />
+            <div className="flex gap-2">
+              <Btn className="flex-1" onClick={() => { setGeminiModel(geminiModel); setAiMode("auto"); setAiModeState("auto"); setStatus(`Google Gemini automatic (${geminiModel.trim() || "gemini-2.5-flash"}) ✓`); }}>Save Model</Btn>
+              <Btn kind="ghost" className="flex-1" onClick={runTest} disabled={testing}>{testing ? "…" : "Test Gemini"}</Btn>
+            </div>
+            {appCheckHint && (
+              <p className="text-[10px] text-neutral-400 leading-snug break-all">{appCheckHint}</p>
+            )}
+          </div>
+        )}
+
+        {nativeGemini && (
+          <button onClick={() => setCustomAiOpen(!customAiOpen)} className="text-xs text-neutral-400 hover:text-neutral-200 mb-2 flex items-center gap-1">
+            {customAiOpen ? "▾" : "▸"} Optional: Custom API Key fallback (Groq / OpenAI / AI Studio)
+          </button>
+        )}
+
+        {(!nativeGemini || customAiOpen) && (
+          <>
+            {usingShared() && <p className="text-xs text-lime-300 bg-lime-400/10 border border-lime-400/20 rounded-xl px-3 py-2 mb-3">💞 Partner ka AI setup share ho raha hai — duplicate setup ki zaroorat nahi.</p>}
+            <div className="flex gap-1.5 flex-wrap mb-3">
+              {Object.keys(PRESETS).map((k) => <Chip key={k} on={preset === k} onClick={() => applyPreset(k)}>{k.split(" ")[0]}</Chip>)}
+              <Chip on={preset === "Custom"} onClick={() => { setPreset("Custom"); setKey(""); }}>⚙️ Custom</Chip>
+            </div>
+            <div className="space-y-3">
+              <Field label="Base URL" value={base} onChange={(e) => setBase(e.target.value)} placeholder={preset === "Custom" ? "http://192.168.1.5:1234/v1" : "https://api.groq.com/openai/v1"} />
+              {preset === "Custom" && (
+                <p className="text-[11px] text-neutral-400 -mt-1.5">Koi bhi OpenAI-compatible chat API chalega — LM Studio, Ollama (<code className="text-lime-300">Ollama base + /v1</code>, same device pe localhost), OpenWebUI, LiteLLM, vLLM, Together, Mistral… Endpoint: <b>baseUrl + /chat/completions</b></p>
+              )}
+              <Field label="API Key" value={key} onChange={(e) => setKey(e.target.value)} placeholder={preset === "Custom" ? "khali bhi chalega (local server)" : "gsk_…"} />
+              <Field label="Model" value={model} onChange={(e) => setModel(e.target.value)} placeholder={preset === "Custom" ? "e.g. qwen2.5-7b-instruct" : "openai/gpt-oss-120b"} />
+            </div>
+            <div className="flex gap-2 mt-3">
+              <Btn className="flex-1" onClick={saveConfig}>Save</Btn>
+              <Btn kind="ghost" className="flex-1" onClick={runTest} disabled={testing}>{testing ? "…" : "Test 🔌"}</Btn>
+            </div>
+            <div className="mt-2">
+              <button onClick={async () => {
+                const cfg = getAI();
+                if (!/^http/.test(cfg.baseUrl) || !cfg.apiKey || !cfg.model) { setShareMsg("Pehle apna AI setup Save karo 💡"); return; }
+                try {
+                  await setSharedAI({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model, prompt: cfg.prompt });
+                  setShareMsg("Partner ke saath share ✓ — uske device pe apne aap chalega");
+                } catch (e) { setShareMsg("Fail: " + e.message); }
+              }}
+                className="text-xs text-pink-300/90 hover:text-pink-300">💞 Ye setup partner ke saath share karo</button>
+              {shareMsg && <p className="text-xs text-lime-300 mt-1">{shareMsg}</p>}
+            </div>
+            <button onClick={() => { clearAI(); setKey(""); setBase(""); setModel(""); setStatus(isUsingNativeGemini() ? `Google Gemini automatic (${geminiModel}) ✓` : "Removed — manual mode"); setPromptOpen(false); setPrompt(DEFAULT_RULES); }}
+              className="mt-2 text-xs text-red-300/80 hover:text-red-300">Clear Saved Setup</button>
+          </>
+        )}
         <button onClick={() => setPromptOpen(!promptOpen)} className="mt-3 text-xs text-lime-300/90 flex items-center gap-1">
           {promptOpen ? "▾" : "▸"} AI Prompt {"✏️"} {prompt !== DEFAULT_RULES ? "(custom)" : ""}
         </button>
@@ -3132,14 +3258,22 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
         <Btn kind="ghost" className="w-full" onClick={() => { localStorage.setItem("hw_macro_targets", JSON.stringify(mTargets)); setPinMsg(`Macro targets saved ✓`); }}>Save macro targets</Btn>
       </Card>
 
-      {/* Security */}
+      {/* Security — PASSWORD ONLY (No Biometric / Fingerprint) */}
       <Card>
-        <p className="font-semibold text-sm mb-2">🔒 Lock {lockHash ? "— ON ✓" : "— off"}</p>
-        {lockHash ? (
-          <Btn kind="danger" onClick={() => { localStorage.removeItem("hw_lock_hash"); setLock(""); setPinMsg("Lock off"); }}>Turn off PIN lock</Btn>
+        <p className="font-semibold text-sm mb-1">🔒 Screen Lock Password {isLockOn ? "— ON ✓" : "— off"}</p>
+        <p className="text-[11px] text-neutral-500 mb-2.5">Only password lock active — fingerprint / face unlock disabled.</p>
+        {isLockOn ? (
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <input value={pinText} onChange={(e) => setPinText(e.target.value.slice(0, 32))} type="password" placeholder="Naya password (4+ chars)"
+                className="flex-1 bg-black/30 border border-white/10 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-lime-400/60" />
+              <Btn onClick={setPin}>Update</Btn>
+            </div>
+            <Btn kind="danger" className="w-full" onClick={clearPin}>Turn off Password Lock</Btn>
+          </div>
         ) : (
           <div className="flex gap-2">
-            <input value={pinText} onChange={(e) => setPinText(e.target.value.replace(/\D/g, "").slice(0, 6))} type="password" inputMode="numeric" placeholder="PIN (4+)"
+            <input value={pinText} onChange={(e) => setPinText(e.target.value.slice(0, 32))} type="password" placeholder="Password set karo (4+ chars)"
               className="flex-1 bg-black/30 border border-white/10 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-lime-400/60" />
             <Btn onClick={setPin}>Set</Btn>
           </div>
@@ -3152,7 +3286,7 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
         <p className="font-semibold text-sm mb-2">💾 Data</p>
         <Btn kind="ghost" className="w-full" onClick={exportCsv}>⬇ Export CSV ({recent.length} days)</Btn>
         {csvMsg && <p className="text-xs text-lime-300 mt-2">{csvMsg}</p>}
-        <p className="text-[11px] text-neutral-500 mt-3">Data Firestore (healthwish-6ca22) me sync hota hai — Android app wahi DB use karti hai, dono me same dikhega.</p>
+        <p className="text-[11px] text-neutral-500 mt-3">Data Firestore (healthwish-6ca22) me sync hota hai — Web aur Android app dono me same dikhega.</p>
       </Card>
 
       {/* Shared goals */}
@@ -3173,7 +3307,11 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
       {/* Account */}
       <Card>
         <p className="font-semibold text-sm mb-2">👤 Account</p>
-        {auth && <p className="text-xs text-neutral-400 mb-2">{auth.email}</p>}
+        {auth && (
+          <p className="text-xs text-neutral-400 mb-2">
+            {auth.email} {auth.provider === "google_native" ? "· Google" : ""}
+          </p>
+        )}
         <Btn kind="danger" onClick={onLogout}>Logout</Btn>
         <p className="text-[11px] text-neutral-500 mt-2">Logout ke baad data device se gaya nahi — sirf account band hota hai.</p>
       </Card>
@@ -3182,7 +3320,7 @@ function SettingsBoard({ profile, target, setTarget, onSwitchProfile, lockHash, 
       {auth && <CoupleCard email={auth.email} />}
 
       <Btn kind="ghost" className="w-full" onClick={onSwitchProfile}>⇅ Switch Profile ({profile})</Btn>
-      <p className="text-center text-[11px] text-neutral-600 pb-4">HealthWish Web 💚 · couple health diary</p>
+      <p className="text-center text-[11px] text-neutral-600 pb-4">HealthWish {nativeGemini ? "Android" : "Web"} 💚 · couple health diary</p>
     </div>
   );
 }

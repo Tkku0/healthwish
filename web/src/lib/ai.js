@@ -85,10 +85,91 @@ export function clearAI() {
   for (const k of [PREFS.base, PREFS.key, PREFS.model, PREFS.prompt]) localStorage.removeItem(k);
 }
 
-export function isConfigured() {
+export function isNativeGeminiAvailable() {
+  try {
+    return typeof window !== "undefined" && !!window.AndroidAI && !!window.AndroidAI.isAvailable();
+  } catch {
+    return false;
+  }
+}
+
+export function getGeminiModel() {
+  try {
+    if (isNativeGeminiAvailable() && window.AndroidAI.getModel) {
+      return window.AndroidAI.getModel() || "gemini-2.5-flash";
+    }
+  } catch {}
+  return localStorage.getItem("hw_gemini_model") || "gemini-2.5-flash";
+}
+
+export function setGeminiModel(model) {
+  const m = String(model || "").trim() || "gemini-2.5-flash";
+  try { localStorage.setItem("hw_gemini_model", m); } catch {}
+  try {
+    if (typeof window !== "undefined" && window.AndroidAI && window.AndroidAI.setModel) {
+      window.AndroidAI.setModel(m);
+    }
+  } catch {}
+}
+
+export function getAiMode() {
+  return localStorage.getItem("hw_ai_mode") || "auto"; // "auto" | "custom"
+}
+
+export function setAiMode(mode) {
+  localStorage.setItem("hw_ai_mode", mode === "custom" ? "custom" : "auto");
+}
+
+function hasCustomConfig() {
   const a = getAI();
   // custom/local providers ke liye key "no-key" bhi valid (6 chars) — isliye >= 4
   return a.baseUrl.startsWith("http") && a.apiKey.length >= 4 && !!a.model;
+}
+
+export function isUsingNativeGemini() {
+  return isNativeGeminiAvailable() && (getAiMode() !== "custom" || !hasCustomConfig());
+}
+
+export function isConfigured() {
+  return isUsingNativeGemini() || hasCustomConfig();
+}
+
+export function getAppCheckHint() {
+  try {
+    if (typeof window !== "undefined" && window.AndroidAI && window.AndroidAI.getStatusInfo) {
+      return String(window.AndroidAI.getStatusInfo() || "");
+    }
+  } catch {}
+  return "";
+}
+
+function callNativeGemini(payload) {
+  return new Promise((resolve, reject) => {
+    if (!isNativeGeminiAvailable()) {
+      return reject(new Error("Firebase AI Logic unavailable"));
+    }
+    const id = `ai_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    window.__hwAiCbs = window.__hwAiCbs || {};
+    const timer = setTimeout(() => {
+      delete window.__hwAiCbs[id];
+      reject(new Error("Gemini request timeout — internet check karo"));
+    }, 60000);
+    window.__hwAiCbs[id] = (ok, text) => {
+      clearTimeout(timer);
+      delete window.__hwAiCbs[id];
+      if (!ok) return reject(new Error(String(text || "Gemini AI fail")));
+      const out = String(text || "");
+      if (!out.trim()) return reject(new Error("Empty reply — try again"));
+      resolve(out);
+    };
+    try {
+      window.AndroidAI.generate(id, JSON.stringify(payload));
+    } catch (e) {
+      clearTimeout(timer);
+      delete window.__hwAiCbs[id];
+      reject(e);
+    }
+  });
 }
 
 function extractJsonObject(text) {
@@ -105,7 +186,58 @@ function extractJsonObject(text) {
   }
 }
 
+function splitMessagesForNative(messages) {
+  let system = "";
+  const turns = [];
+  for (const m of messages || []) {
+    if (!m) continue;
+    if (m.role === "system") {
+      system += (system ? "\n\n" : "") + String(m.content || "");
+    } else if (Array.isArray(m.content)) {
+      let text = "";
+      let imageDataUrl = "";
+      for (const part of m.content) {
+        if (part && part.type === "text") text += (text ? "\n" : "") + String(part.text || "");
+        if (part && part.type === "image_url" && part.image_url && part.image_url.url) {
+          imageDataUrl = String(part.image_url.url);
+        }
+      }
+      turns.push({ role: m.role === "assistant" ? "model" : "user", text, imageDataUrl });
+    } else {
+      turns.push({ role: m.role === "assistant" ? "model" : "user", text: String(m.content || ""), imageDataUrl: "" });
+    }
+  }
+  return { system, turns };
+}
+
 async function postJson(cfg, body) {
+  if (isUsingNativeGemini()) {
+    const { system, turns } = splitMessagesForNative(body.messages || []);
+    const payload = {
+      model: getGeminiModel(),
+      system,
+      turns,
+      jsonMode: !!(body.response_format && body.response_format.type === "json_object"),
+      temperature: typeof body.temperature === "number" ? body.temperature : 0.25,
+      maxTokens: Number(body.max_tokens) || 1024,
+    };
+    try {
+      return await callNativeGemini(payload);
+    } catch (e) {
+      // Fallback to custom API provider if user configured one
+      if (hasCustomConfig()) {
+        return await postCustomHttp(cfg, body);
+      }
+      throw e;
+    }
+  }
+  return postCustomHttp(cfg, body);
+}
+
+async function postCustomHttp(cfg, body) {
+  if (!cfg || !cfg.baseUrl || !cfg.baseUrl.startsWith("http")) {
+    throw new Error("AI setup nahi hai — Google Gemini enable karo ya Settings me API key dalo");
+  }
   const res = await fetch(cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions", {
     method: "POST",
     headers: {
@@ -132,7 +264,7 @@ async function postJson(cfg, body) {
 
 async function aiCall(cfg, system, user) {
   const body = {
-    model: cfg.model,
+    model: isUsingNativeGemini() ? getGeminiModel() : cfg.model,
     messages: [
       { role: "system", content: system },
       { role: "user", content: user },
